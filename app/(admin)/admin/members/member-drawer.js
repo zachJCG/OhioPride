@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { money, shortDate } from '../../lib/format';
+import { publicDisplayName } from '../../../../lib/public-name.mjs';
 
 function Cell({ label, children }) {
   return (
@@ -102,7 +103,7 @@ export default function MemberDrawer({ member, canWrite, notify, onPatch, onClos
             </label>
             <div className="muted small" style={{ marginTop: 4 }}>
               Both have to be on before this member appears on ohiopride.org. They show as
-              “{member.display_name || member.full_name || 'Anonymous'}”.
+              “{member.display_name || publicDisplayName({ full_name: member.full_name }) || 'Anonymous'}”.
             </div>
             {!canWrite && <div className="muted small" style={{ marginTop: 6 }}>You have read access only.</div>}
           </div>

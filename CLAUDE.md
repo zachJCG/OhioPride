@@ -339,9 +339,10 @@ county and the sync leaves it null rather than guessing.
   tiers endpoint had been 500ing without it.
 - New founding members are private until vetted unless
   `ACTBLUE_SYNC_AUTO_PUBLISH=true`, and the sync sets `display_name` to
-  "First L." on insert. `founding_members_public` falls back to `full_name`
-  when `display_name` is blank, so a row left blank publishes a legal name the
-  moment someone vets it. (111 pre-existing rows are in exactly that state.)
+  "First L." on insert. Since 2026-12-03 `display_name` can never be blank (a
+  trigger fills it from `founding_member_public_name(full_name)`, the SQL twin
+  of `lib/public-name.mjs`), and `founding_members_public` never falls back to
+  `full_name`, so vetting a row cannot publish a legal name or email.
 - **`/api/actblue-sync` refuses unauthenticated calls.** Without `CRON_SECRET`
   the hourly cron cannot authenticate and only a signed-in admin with
   `donors:write` can sync. A contribution-level CSV import needs

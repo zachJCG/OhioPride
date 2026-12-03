@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { money, shortDate } from '../../lib/format';
+import { publicDisplayName } from '../../../../lib/public-name.mjs';
 
 const EDIT_FIELDS = [
   ['first_name', 'First name'], ['last_name', 'Last name'], ['phone', 'Phone'],
@@ -248,7 +249,7 @@ export default function PersonDrawer({ contactId, seedRow, canWrite, notify, onC
             {founding.map(fm => (
               <div key={fm.id} className="card" style={{ marginBottom: 6, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span><strong>#{fm.founding_number ?? '—'}</strong> · {money(fm.amount_cents)}{fm.recurrence === 'monthly' ? '/mo' : ''}</span>
-                <span className="muted small">as “{fm.display_name || row.full_name}”</span>
+                <span className="muted small">as “{fm.display_name || publicDisplayName(row) || 'Anonymous'}”</span>
                 <span style={{ flex: 1 }} />
                 <label className="small" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                   <input type="checkbox" checked={!!fm.is_public} disabled={!canWrite} onChange={() => toggleFounding(fm, 'is_public')} /> Public roster

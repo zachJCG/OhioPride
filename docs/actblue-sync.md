@@ -53,9 +53,10 @@ Vercel variable.
      no ActBlue key at all (17 such rows, entered by hand or by an early
      import) adopts the keys of the payment that matches its amount and time
      rather than recording that payment a second time.
-   - **New seats get a `display_name`** of "First L.". The public roster view
-     falls back to the full legal name when `display_name` is blank, so leaving
-     it null would publish a legal name the moment an organizer vets the row.
+   - **New seats get a `display_name`** of "First L." (`lib/public-name.mjs`).
+     The database enforces the same rule since 2026-12-03: a trigger fills a
+     blank `display_name` and the public roster view falls back to "First L.",
+     never to the legal name.
    - **Admin-curated fields are never touched** after a row exists:
      `display_name`, `is_public`, `is_vetted`, `notes`, `elected_office`,
      `jurisdiction`, `public_quote`, `founding_number`. ActBlue-owned fields
