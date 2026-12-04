@@ -13,7 +13,7 @@ import {
 } from './shared';
 import { RaceLine } from './race-line';
 import {
-  cycleYearOf, currentCycleYear, isFutureCycle, daysInStage, daysInStageLabel,
+  cycleYearOf, currentCycleYear, cyclePanelOf, daysInStage, daysInStageLabel,
 } from '../../../../lib/endorsement-race.mjs';
 import { resultBadge } from '../../../../lib/endorsement-results.mjs';
 
@@ -78,8 +78,18 @@ export default function EndorsementsQueue() {
    * own tab rather than sitting in this year's queue, and they move into the
    * current queue on their own the morning after the general election, because
    * "current" is computed from the date, not stored on the row. */
-  const future = useMemo(() => (apps || []).filter(a => isFutureCycle(a)), [apps]);
-  const current = useMemo(() => (apps || []).filter(a => !isFutureCycle(a)), [apps]);
+  const panels = useMemo(() => {
+    const out = { next: [], current: [], previous: [], not_endorsed: [] };
+    for (const a of apps || []) out[cyclePanelOf(a)].push(a);
+    return out;
+  }, [apps]);
+  const future = panels.next;
+  const current = panels.current;
+  /* Once an election is over its applications leave the working queue: the
+   * endorsements go to Previous cycle, and everything the board did not
+   * endorse (declined, withdrawn, or never decided) goes to Not endorsed. */
+  const previous = panels.previous;
+  const notEndorsed = panels.not_endorsed;
 
   /* An open, current-cycle application this member has not voted on. This is
    * the whole reason a board member opens the module, so it is the default
@@ -105,8 +115,10 @@ export default function EndorsementsQueue() {
     mine: needsMyVote.length,
     open: current.filter(isOpen).length,
     future: future.length,
+    previous: previous.length,
+    not_endorsed: notEndorsed.length,
     all: (apps || []).length,
-  }), [apps, current, future, needsMyVote]);
+  }), [apps, current, future, previous, notEndorsed, needsMyVote]);
 
   /* Only offer a level filter once there is more than one level to filter by;
    * the chip row is dead weight on a queue that is all General Assembly. */
@@ -121,6 +133,8 @@ export default function EndorsementsQueue() {
     const inSeg = seg === 'mine' ? needsMyVote
                 : seg === 'open' ? current.filter(isOpen)
                 : seg === 'future' ? future
+                : seg === 'previous' ? previous
+                : seg === 'not_endorsed' ? notEndorsed
                 : apps;
     let filtered = level === 'all' ? inSeg : inSeg.filter(a => a.race_level === level);
     if (cycleId !== 'all') filtered = filtered.filter(a => a.cycle_id === cycleId);
@@ -138,14 +152,33 @@ export default function EndorsementsQueue() {
         items: filtered.filter(a => a.status === s && cycleYearOf(a) === year),
       }))).filter(g => g.items.length);
     }
+    if (seg === 'previous' || seg === 'not_endorsed') {
+      // Past cycles, newest first. An application the board never decided is
+      // labelled as such rather than as still "Submitted".
+      const years = [...new Set(filtered.map(cycleYearOf))].sort((x, y) => y - x);
+      const buckets = seg === 'previous'
+        ? [['endorsed', 'Endorsed', a => a.status === 'endorsed']]
+        : [
+            ['declined', 'Declined', a => a.status === 'declined'],
+            ['withdrawn', 'Withdrawn', a => a.status === 'withdrawn'],
+            ['undecided', 'No board decision', a => isOpen(a)],
+          ];
+      return years.flatMap(year => buckets.map(([k, label, test]) => ({
+        key: `${year}-${k}`,
+        label: `${year} · ${label}`,
+        items: filtered.filter(a => cycleYearOf(a) === year && test(a)),
+      }))).filter(g => g.items.length);
+    }
     return STATUS_ORDER.map(s => ({ key: s, label: STATUS_LABEL[s], items: filtered.filter(a => a.status === s) }))
                        .filter(g => g.items.length);
-  }, [apps, q, seg, level, needsMyVote, current, future, cycleId]);
+  }, [apps, q, seg, level, needsMyVote, current, future, previous, notEndorsed, cycleId]);
 
   const SEGMENTS = [
     ['mine', 'Needs your vote'],
     ['open', 'Open'],
     ['future', 'Next cycle'],
+    ['previous', 'Previous cycle'],
+    ['not_endorsed', 'Not endorsed'],
     ['all', 'All'],
   ];
 
@@ -162,6 +195,8 @@ export default function EndorsementsQueue() {
 
   const emptyCopy = q.trim() || level !== 'all' ? 'No applications match.'
     : seg === 'mine' ? `You have voted on every open ${cycle} application. Nothing is waiting on you.`
+    : seg === 'previous' ? `No endorsements from an election before ${cycle} yet.`
+    : seg === 'not_endorsed' ? `Every application from an election before ${cycle} was endorsed.`
     : seg === 'future' ? `No applications for an election after ${cycle} yet. Anything filed for ${cycle + 1} or later lands here, and moves into the ${cycle} queue's place once this November is over.`
     : 'No applications match.';
 
@@ -177,12 +212,12 @@ export default function EndorsementsQueue() {
       </div>
 
       <div className="sticky-tools">
-        {/* Four views, not four lists: a card belongs to exactly one of the
-            first three, and All is the union, so nothing is shown twice. */}
-        <div style={{ display: 'flex', gap: 6, marginBottom: 8 }} role="group" aria-label="Which applications">
+        {/* Needs your vote is a slice of Open. Open, Next cycle, Previous
+            cycle and Not endorsed never overlap, and All is the union. */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }} role="group" aria-label="Which applications">
           {SEGMENTS.map(([key, label]) => (
             <button key={key} className={`btn btn-sm ${seg === key ? 'btn-primary' : ''}`}
-                    style={{ flex: 1, padding: '0 4px' }}
+                    style={{ flex: '1 1 30%', padding: '0 4px' }}
                     aria-pressed={seg === key} onClick={() => setSeg(key)}>
               {label} ({counts[key]})
             </button>
@@ -236,7 +271,10 @@ export default function EndorsementsQueue() {
               const rs = reviews.filter(r => r.application_id === a.id);
               const mine = rs.find(r => String(r.reviewer_email || '').toLowerCase() === myEmail);
               const t = tallyOf(rs);
-              const open = isOpen(a);
+              const panel = cyclePanelOf(a);
+              // An undecided row from an election that is over can no longer
+              // be voted on usefully; it reads "No board decision" instead.
+              const open = isOpen(a) && panel !== 'not_endorsed';
               const days = daysInStage(a);
               const stale = open && days != null && days >= STALE_DAYS;
               // The public words for the result (Elected, Re-elected, Not
@@ -291,7 +329,8 @@ export default function EndorsementsQueue() {
                     <span style={{ flex: 1 }} />
                     {mine
                       ? <span className="badge badge-ok">Your vote: {VOTE_LABEL[mine.vote] || mine.vote}</span>
-                      : open ? <span className="badge badge-review">Vote needed</span> : null}
+                      : open ? <span className="badge badge-review">Vote needed</span>
+                      : isOpen(a) ? <span className="badge badge-muted">No board decision</span> : null}
                   </div>
                 </a>
               );
@@ -302,7 +341,7 @@ export default function EndorsementsQueue() {
 
       {/* A board member on their own queue should still know next cycle's
           applications exist; they are one tap away, not hidden. */}
-      {apps != null && seg !== 'future' && seg !== 'all' && counts.future > 0 && !q.trim() && (
+      {apps != null && (seg === 'mine' || seg === 'open') && counts.future > 0 && !q.trim() && (
         <p className="muted small" style={{ margin: '4px 0 12px' }}>
           {counts.future} application{counts.future === 1 ? '' : 's'} for a later election {counts.future === 1 ? 'is' : 'are'} under{' '}
           <button type="button" className="btn btn-sm" style={{ minHeight: 26, padding: '0 8px' }} onClick={() => setSeg('future')}>Next cycle</button>.
