@@ -7,7 +7,7 @@ import React from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../../lib/supabase-public.mjs';
 import { answersFor } from '../../../lib/endorsement-answers.mjs';
-import { raceLabel, countyLabel, submittedByLabel, cycleYearOf, daysInStage } from '../../../lib/endorsement-race.mjs';
+import { raceLabel, countyLabel, submittedByLabel, cycleYearOf, daysInStage, isPastCycle } from '../../../lib/endorsement-race.mjs';
 import { resultBadge } from '../../../lib/endorsement-results.mjs';
 import { renderToBuffer, Document, Page, Text, View, Image, StyleSheet } from '@react-pdf/renderer';
 
@@ -154,7 +154,9 @@ export async function GET(req) {
   } else if (all === 'open') {
     const { data } = await sb.from('endorsement_applications').select('*')
       .in('status', ['submitted', 'under_review']).order('created_at');
-    apps = data || [];
+    // An undecided application from an election that is already over is not
+    // on the board's agenda; it sits under Not endorsed in the queue.
+    apps = (data || []).filter(a => !isPastCycle(a));
   } else {
     return new Response(JSON.stringify({ ok: false, error: 'pass ?id=<uuid> or ?all=open' }), { status: 400 });
   }
